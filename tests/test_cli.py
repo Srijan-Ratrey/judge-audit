@@ -57,7 +57,7 @@ def test_report_passes_clean_judge(tmp_path, capsys):
 
 def test_report_skips_metrics_missing_fields(tmp_path, capsys):
     out = report(capsys, dump(tmp_path, [Judgment("q1", 0, "AB", "A")]))
-    assert out.count("skipped") == 6  # agreement x3, retest, flip rate, length
+    assert out.count("skipped") == 7  # agreement x3, retest, self-consistency, flips, length
     assert "**NOT CHECKED**" in out
 
 

@@ -1,5 +1,7 @@
 # judge-audit
 
+[![CI](https://github.com/Srijan-Ratrey/judge-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/Srijan-Ratrey/judge-audit/actions/workflows/ci.yml)
+
 > **Status: v0.1, early.** Validated against simulated judges only (see
 > [MockJudge](#mockjudge)); not yet run on a real LLM judge's verdicts.
 
@@ -74,6 +76,7 @@ choice made here is marked *(ours)*.
 | Cohen's kappa | unweighted, on the same rows; judge ties are kept as a third category *(ours)*; every run and order counts as a rating *(ours)* |
 | Gap | exact match − kappa |
 | Test-retest | Krippendorff's alpha (nominal); a unit is one (item, order), its raters are the runs |
+| Self-consistency | share of runs that match their unit's majority verdict *(form ours)*; not chance-corrected, so read it next to alpha |
 | Flip rate | among (item, run) pairs having both orders, the share whose verdict changes on swap |
 | First-position preference | P(the response shown first wins), tie verdicts excluded *(ours)* |
 | Position bias | \|first-position preference − 0.5\| |
@@ -91,6 +94,13 @@ the true bias is near zero and usually excludes 0 even for an unbiased judge.
 Read the first-position preference interval instead: it is unbiased, and
 contains 0.5 when there is no detectable bias.
 
+**Reading the gap.** Algebraically, gap = p_e(1 − p_o)/(1 − p_e), where p_o is
+observed agreement and p_e is chance agreement. It grows with the judge's error
+rate and with chance agreement. Skewed labels raise chance agreement, so for a
+judge with a fixed error rate the gap is *wider* on a skewed label set, not
+narrower (the tests check this with MockJudge). If the gap differs between two
+benchmarks, look at accuracy as well as label balance.
+
 The combined check reports one of: PASS, FAIL (consistent but position-biased),
 NOT TRIGGERED (alpha not above 0.95), or NOT CHECKED (no repeated runs or
 swapped orders).
@@ -99,7 +109,7 @@ swapped orders).
 
 ```python
 from judge_audit.data import load_jsonl
-from judge_audit.metrics import audit, agreement, retest_reliability, position, length_bias
+from judge_audit.metrics import audit, agreement, retest_reliability, self_consistency
 
 rows = load_jsonl("judgments.jsonl")
 result = audit(rows, resamples=2000, seed=0)
@@ -112,15 +122,17 @@ result["agreement"]["kappa"]  # Estimate(value, lo, hi, n_items)
 judge with known flaws. For each call, the first rule that fires decides:
 with probability `position_bias` it picks the first-shown response; otherwise,
 with probability `length_bias`, the longer one; otherwise, with probability
-`noise`, a coin flip; otherwise, the human label. `simulate(judge, n_items, runs)`
-produces a balanced dataset in both orders.
+`noise`, a coin flip; otherwise, the human label.
+`simulate(judge, n_items, runs, share_a=0.5)` produces a dataset in both orders
+where exactly `share_a` of human labels are A.
 
 With one knob on, the true values are known in closed form, and the tests check
 each metric against them:
 
 | knob = p | truth |
 |---|---|
-| `noise` | kappa = 1 − p; exact match = 1 − p/2; alpha = (1 − p)² |
+| `noise` | kappa = 1 − p; exact match = 1 − p/2; alpha = (1 − p)²; with 3 runs, self-consistency = u + (1 − u)·2/3 where u = q³ + (1 − q)³, q = 1 − p/2 |
+| `noise` with `share_a` = π | kappa = (q − p_e)/(1 − p_e), p_e = πv + (1 − π)(1 − v), v = πq + (1 − π)(1 − q) |
 | `position_bias` | flip rate = p; first-position preference = 0.5 + p/2 |
 | `length_bias` | r = p · E\|Δlen\| / sd(Δlen) |
 

@@ -142,6 +142,28 @@ def retest_reliability(rows, resamples=2000, seed=0) -> Estimate | None:
     return bootstrap(per_item, _alpha, resamples, seed)
 
 
+# Self-consistency: over the same (item, order) units, the share of runs that
+# match that unit's most common verdict (ours: the paper's exact form is unclear).
+# 1.0 = every run agrees; a coin flip over A/B with 3 runs scores 0.75.
+# Per-item counts: [runs matching their unit's mode, runs], units with >= 2 runs.
+
+
+def _mode_counts(rows) -> list[float] | None:
+    hits = total = 0
+    for order in ("AB", "BA"):
+        vals = [r.verdict for r in rows if r.order == order]
+        if len(vals) >= 2:
+            hits += max(vals.count(c) for c in _CATS)
+            total += len(vals)
+    return [hits, total] if total else None
+
+
+def self_consistency(rows, resamples=2000, seed=0) -> Estimate | None:
+    """Mean share of repeated runs that agree with the majority verdict."""
+    per_item = [v for g in by_item(rows).values() if (v := _mode_counts(g))]
+    return bootstrap(per_item, lambda c: _ratio(c[0], c[1]), resamples, seed)
+
+
 # --- Position bias ----------------------------------------------------------------
 # Per-item counts: [AB/BA pairs, pairs whose verdict changed, non-tie verdicts,
 # non-tie verdicts won by the response shown first].
@@ -236,6 +258,7 @@ def audit(rows, resamples=2000, seed=0) -> dict:
     return {
         "agreement": agreement(rows, resamples, seed),
         "retest": retest,
+        "self_consistency": self_consistency(rows, resamples, seed),
         "position": pos,
         "length_bias": length_bias(rows, resamples, seed),
         "check": reliability_check(retest, pos and pos["bias"]),

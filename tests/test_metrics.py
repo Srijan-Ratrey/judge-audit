@@ -6,7 +6,13 @@ import statistics
 import pytest
 
 from judge_audit.data import Judgment
-from judge_audit.metrics import agreement, length_bias, position, retest_reliability
+from judge_audit.metrics import (
+    agreement,
+    length_bias,
+    position,
+    retest_reliability,
+    self_consistency,
+)
 from judge_audit.mock import MockJudge, simulate
 
 R = 300  # bootstrap resamples in tests; enough for a stable interval
@@ -64,6 +70,50 @@ def test_kappa_recovers_mock_noise(noise):
     assert_recovers(a["gap"], noise / 2, 0.04)
 
 
+def kappa_truth(share_a, noise):
+    """Closed form for MockJudge(noise) under human label share `share_a`.
+    The judge keeps the human label w.p. q = 1 - noise/2, else flips it."""
+    q = 1 - noise / 2
+    judge_a = share_a * q + (1 - share_a) * (1 - q)
+    p_e = share_a * judge_a + (1 - share_a) * (1 - judge_a)
+    kappa = (q - p_e) / (1 - p_e)
+    return q, kappa, q - kappa
+
+
+def test_simulate_label_share_is_exact():
+    humans = [r.human for r in simulate(MockJudge(), n_items=10, runs=1) if r.order == "AB"]
+    assert humans == list("ABABABABAB")  # default keeps the original alternation
+    skewed = [r.human for r in simulate(MockJudge(), 10, 1, share_a=0.8) if r.order == "AB"]
+    assert skewed.count("A") == 8
+    with pytest.raises(ValueError):
+        simulate(MockJudge(), share_a=1.2)
+
+
+@pytest.mark.parametrize("share_a", [0.7, 0.9])
+def test_kappa_recovers_mock_noise_under_label_skew(share_a):
+    rows = simulate(MockJudge(noise=0.4, seed=6), n_items=400, runs=3, share_a=share_a)
+    a = agreement(rows, resamples=R)
+    em, kappa, gap = kappa_truth(share_a, 0.4)
+    assert_recovers(a["exact_match"], em, 0.04)
+    assert_recovers(a["kappa"], kappa, 0.07)
+    assert_recovers(a["gap"], gap, 0.07)
+
+
+def test_gap_widens_with_label_skew_for_a_fixed_error_judge():
+    """gap = p_e * (1 - p_o) / (1 - p_e): with the error rate held fixed, skewed
+    labels raise chance agreement p_e and so widen the gap. A gap that shrinks on
+    skewed benchmarks therefore has to come from something else, such as higher
+    judge accuracy there."""
+    gaps = []
+    for share_a in (0.5, 0.7, 0.9):
+        rows = simulate(MockJudge(noise=0.4, seed=7), n_items=400, runs=3, share_a=share_a)
+        gaps.append(agreement(rows, resamples=R)["gap"].value)
+    assert gaps[0] < gaps[1] < gaps[2]
+    # and at fixed balance, a more accurate judge has a smaller gap
+    accurate = simulate(MockJudge(noise=0.1, seed=7), n_items=400, runs=3)
+    assert agreement(accurate, resamples=R)["gap"].value < gaps[0]
+
+
 # --- test-retest ---
 
 
@@ -93,6 +143,43 @@ def test_alpha_recovers_mock_noise(noise):
     rows = simulate(MockJudge(noise=noise, seed=2), n_items=400, runs=5)
     # two runs disagree w.p. n(1 - n/2); expected disagreement 1/2 -> alpha = (1 - n)^2
     assert_recovers(retest_reliability(rows, resamples=R), (1 - noise) ** 2, 0.05)
+
+
+# --- self-consistency ---
+
+
+def test_self_consistency_hand_computed():
+    # units: AAA (3/3), AAB (2/3), AB (1/2): (3 + 2 + 1) / (3 + 3 + 2)
+    rows = runs_from([["A", "A", "A"], ["A", "A", "B"], ["A", "B"]])
+    assert self_consistency(rows, resamples=R).value == pytest.approx(6 / 8)
+
+
+def test_self_consistency_counts_ties_and_skips_single_runs():
+    rows = runs_from([["tie", "tie", "A"], ["B"]])
+    est = self_consistency(rows, resamples=R)
+    assert est.value == pytest.approx(2 / 3) and est.n_items == 1
+    assert self_consistency(runs_from([["A"], ["B"]])) is None
+
+
+def mode_share_truth_3_runs(noise):
+    """3 runs, each keeping the human label w.p. q = 1 - noise/2: the majority
+    covers all 3 runs w.p. q^3 + (1-q)^3, else 2 of them."""
+    q = 1 - noise / 2
+    unanimous = q**3 + (1 - q) ** 3
+    return unanimous + (1 - unanimous) * 2 / 3
+
+
+@pytest.mark.parametrize("noise", [0.0, 0.4, 1.0])
+def test_self_consistency_recovers_mock_noise(noise):
+    rows = simulate(MockJudge(noise=noise, seed=8), n_items=400, runs=3)
+    assert_recovers(self_consistency(rows, resamples=R), mode_share_truth_3_runs(noise), 0.03)
+
+
+def test_self_consistency_is_blind_to_deterministic_position_bias():
+    """The paradox in miniature: a judge that always picks the first slot is
+    perfectly self-consistent."""
+    rows = simulate(MockJudge(position_bias=1.0), n_items=50, runs=3)
+    assert self_consistency(rows, resamples=R).value == 1.0
 
 
 # --- position bias ---
@@ -189,6 +276,11 @@ COVERAGE_CASES = {
         0.65,
     ),
     "position_bias": ({"position_bias": 0.3}, lambda r, s: position(r, 200, s)["bias"], 0.15),
+    "self_consistency": (
+        {"noise": 0.4},
+        lambda r, s: self_consistency(r, 200, s),
+        mode_share_truth_3_runs(0.4),
+    ),
     "length_r": ({"length_bias": 0.4}, lambda r, s: length_bias(r, 200, s), 0.4 * RT6_3),
 }
 

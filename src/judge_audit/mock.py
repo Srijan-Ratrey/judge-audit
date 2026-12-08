@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import math
 import random
+from fractions import Fraction
 
 from .data import ORDERS, Judgment
 
@@ -38,13 +40,17 @@ class MockJudge:
         return human
 
 
-def simulate(judge: MockJudge, n_items=400, runs=3, seed=0) -> list[Judgment]:
-    """Every item judged in both orders on every run. Human labels alternate A/B
-    (exactly balanced); lengths are drawn independently of the label."""
+def simulate(judge: MockJudge, n_items=400, runs=3, seed=0, share_a=0.5) -> list[Judgment]:
+    """Every item judged in both orders on every run. Human labels are A for exactly
+    `share_a` of items, spread evenly (0.5 alternates A, B, A, ...); lengths are
+    drawn independently of the label."""
+    if not 0.0 <= share_a <= 1.0:
+        raise ValueError("share_a must be in [0, 1]")
+    share = Fraction(share_a).limit_denominator(10_000)  # exact, no float drift
     rng = random.Random(seed)
     rows = []
     for i in range(n_items):
-        human = "AB"[i % 2]
+        human = "A" if math.ceil((i + 1) * share) > math.ceil(i * share) else "B"
         len_a, len_b = rng.randint(50, 1000), rng.randint(50, 1000)
         for run in range(runs):
             for order in ORDERS:

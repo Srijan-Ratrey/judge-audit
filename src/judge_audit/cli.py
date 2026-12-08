@@ -30,6 +30,11 @@ def render(path: str, rows, result: dict, resamples: int, seed: int) -> str:
         _row("Cohen's kappa", agr.get("kappa"), no_human),
         _row("Gap (exact match - kappa)", agr.get("gap"), no_human),
         _row("Test-retest (Krippendorff's alpha)", result["retest"], "fewer than 2 runs"),
+        _row(
+            "Self-consistency (share of runs = majority)",
+            result["self_consistency"],
+            "fewer than 2 runs",
+        ),
         _row("Position flip rate", pos.get("flip_rate"), no_pairs),
         _row("First-position preference", pos.get("first_preference"), "only tie verdicts"),
         _row("Position bias, abs(pref - 0.5)", pos.get("bias"), "only tie verdicts"),
