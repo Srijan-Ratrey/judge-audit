@@ -1,0 +1,34 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below. Please also cite the paper its metrics come from (see references)."
+title: "judge-audit: Reliability and Bias Audit for LLM-as-a-Judge Verdicts"
+type: software
+authors:
+  - given-names: Srijan
+    family-names: Ratrey
+version: 0.1.0
+date-released: 2026-12-08
+license: MIT
+repository-code: "https://github.com/Srijan-Ratrey/judge-audit"
+keywords:
+  - llm-as-a-judge
+  - evaluation
+  - inter-rater reliability
+  - cohen's kappa
+  - position bias
+references:
+  - type: article
+    title: "Reliability without Validity: A Systematic, Large-Scale Evaluation of LLM-as-a-Judge Models Across Agreement, Consistency, and Bias"
+    authors:
+      - given-names: Justin D.
+        family-names: Norman
+      - given-names: Michael U.
+        family-names: Rivera
+      - given-names: D. Alex
+        family-names: Hughes
+    year: 2026
+    url: "https://arxiv.org/abs/2606.19544v1"
+    identifiers:
+      - type: other
+        value: "arXiv:2606.19544v1"
+        description: arXiv identifier, version 1
+    notes: "Version 1. Withdrawn by arXiv in version 2."

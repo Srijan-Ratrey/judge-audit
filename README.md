@@ -153,6 +153,38 @@ timing. For every metric, a calibration test draws 200 MockJudge datasets and
 checks that the 95% interval contains the true value at least 90% of the time,
 and that its width matches the real spread of the estimate across datasets.
 
+## Citation
+
+If you use the metrics, cite the paper they come from. Mention that you used
+version 1: arXiv later withdrew the paper (see [Background](#background)).
+
+```bibtex
+@misc{norman2026reliability,
+  title         = {Reliability without Validity: A Systematic, Large-Scale Evaluation of
+                   LLM-as-a-Judge Models Across Agreement, Consistency, and Bias},
+  author        = {Norman, Justin D. and Rivera, Michael U. and Hughes, D. Alex},
+  year          = {2026},
+  eprint        = {2606.19544},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.CL},
+  note          = {Version 1. Withdrawn by arXiv in version 2},
+  url           = {https://arxiv.org/abs/2606.19544v1}
+}
+```
+
+If you use this software, cite it as well. The same details are in
+[CITATION.cff](CITATION.cff), which powers GitHub's "Cite this repository" button:
+
+```bibtex
+@software{ratrey2026judgeaudit,
+  author  = {Ratrey, Srijan},
+  title   = {judge-audit: Reliability and Bias Audit for LLM-as-a-Judge Verdicts},
+  year    = {2026},
+  version = {0.1.0},
+  url     = {https://github.com/Srijan-Ratrey/judge-audit}
+}
+```
+
 ## License
 
 MIT
