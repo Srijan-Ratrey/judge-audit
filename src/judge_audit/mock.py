@@ -1,0 +1,53 @@
+"""A fake judge with known biases, so every metric can be checked against a known answer."""
+
+from __future__ import annotations
+
+import random
+
+from .data import ORDERS, Judgment
+
+
+class MockJudge:
+    """Decides each call by the first rule that fires:
+
+    1. with prob `position_bias`, pick whichever response was shown first;
+    2. else, if lengths differ, with prob `length_bias` pick the longer one;
+    3. else, with prob `noise`, pick A or B uniformly at random;
+    4. else, return the human label.
+    """
+
+    def __init__(self, position_bias=0.0, length_bias=0.0, noise=0.0, seed=0):
+        for name, p in [
+            ("position_bias", position_bias),
+            ("length_bias", length_bias),
+            ("noise", noise),
+        ]:
+            if not 0.0 <= p <= 1.0:
+                raise ValueError(f"{name} must be in [0, 1]")
+        self.position_bias, self.length_bias, self.noise = position_bias, length_bias, noise
+        self.rng = random.Random(seed)
+
+    def judge(self, human: str, order: str, len_a: int, len_b: int) -> str:
+        r = self.rng.random
+        if r() < self.position_bias:
+            return order[0]
+        if len_a != len_b and r() < self.length_bias:
+            return "A" if len_a > len_b else "B"
+        if r() < self.noise:
+            return self.rng.choice("AB")
+        return human
+
+
+def simulate(judge: MockJudge, n_items=400, runs=3, seed=0) -> list[Judgment]:
+    """Every item judged in both orders on every run. Human labels alternate A/B
+    (exactly balanced); lengths are drawn independently of the label."""
+    rng = random.Random(seed)
+    rows = []
+    for i in range(n_items):
+        human = "AB"[i % 2]
+        len_a, len_b = rng.randint(50, 1000), rng.randint(50, 1000)
+        for run in range(runs):
+            for order in ORDERS:
+                verdict = judge.judge(human, order, len_a, len_b)
+                rows.append(Judgment(f"q{i}", run, order, verdict, human, len_a, len_b))
+    return rows
