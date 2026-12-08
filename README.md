@@ -8,6 +8,9 @@
 Check whether an LLM-as-a-judge setup is reliable, from a file of its verdicts.
 No model calls: you run your judge however you like, save the verdicts as JSONL,
 and `judge-audit` computes the numbers. Stdlib only, no runtime dependencies.
+The metrics follow the paper
+[*Reliability without Validity*](https://arxiv.org/abs/2606.19544v1)
+(arXiv:2606.19544); see [Background](#background).
 
 ```console
 $ pip install -e .
@@ -21,7 +24,8 @@ a combined consistency-vs-bias check.
 
 This project takes its metric choices from *Reliability without Validity: A
 Systematic, Large-Scale Evaluation of LLM-as-a-Judge Models Across Agreement,
-Consistency, and Bias* (Norman, Rivera, Hughes; arXiv:2606.19544v1). The paper
+Consistency, and Bias* by Justin D. Norman, Michael U. Rivera and D. Alex Hughes,
+[arXiv:2606.19544v1](https://arxiv.org/abs/2606.19544v1) (June 2026). The paper
 has no public code; everything here is an independent implementation. Note that
 arXiv withdrew the paper in v2, citing its research-content quality standards,
 so treat its claims with corresponding care.
