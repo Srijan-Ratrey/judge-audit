@@ -91,3 +91,11 @@ def test_bootstrap_empty_and_undefined():
     assert bootstrap([], lambda s: 0.0) is None
     est = bootstrap([(0,)], lambda s: float("nan"), resamples=10)
     assert math.isnan(est.value) and math.isnan(est.lo)
+
+
+def test_bootstrap_refuses_interval_when_many_resamples_undefined():
+    # two items: a resample is defined only if it draws both (about half the time)
+    per_item = [(0,), (1,)]
+    est = bootstrap(per_item, lambda s: 1.0 if s[0] == 1 else float("nan"), resamples=400)
+    assert est.value == 1.0
+    assert math.isnan(est.lo) and math.isnan(est.hi)

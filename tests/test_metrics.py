@@ -9,6 +9,7 @@ import pytest
 from judge_audit.data import Judgment
 from judge_audit.metrics import (
     agreement,
+    audit,
     length_bias,
     position,
     retest_reliability,
@@ -438,10 +439,10 @@ COVERAGE_CASES = {
 }
 
 
-def replicate(knobs, pick):
+def replicate(knobs, pick, n_items=200):
     ests = []
     for s in SEEDS:
-        rows = simulate(MockJudge(**knobs, seed=s), n_items=200, runs=3, seed=10_000 + s)
+        rows = simulate(MockJudge(**knobs, seed=s), n_items=n_items, runs=3, seed=10_000 + s)
         ests.append(pick(rows, 20_000 + s))  # judge, data, bootstrap: separate seeds
     return ests
 
@@ -461,3 +462,44 @@ def test_ci_coverage(case):
 def test_ci_coverage_position_bias_at_zero():
     ests = replicate({"noise": 0.2}, lambda r, s: position(r, 200, s)["bias"])
     assert sum(e.lo <= 0 <= e.hi for e in ests) / len(ests) >= 0.90
+
+
+# --- small files ---
+# Each item has 3 runs x 2 orders here, so 25 items = 150 judgments. Measured
+# over 200 seeds, every metric's 95% interval covered the truth 90-97% of the time
+# at 25 items, and 83-94% at 10 items: percentile intervals run narrow with few
+# items. The test pins the 25-item floor; an undefined interval counts as a miss.
+
+
+@pytest.mark.parametrize("case", COVERAGE_CASES)
+def test_ci_coverage_small_files(case):
+    knobs, pick, truth = COVERAGE_CASES[case]
+    ests = replicate(knobs, pick, n_items=25)
+    coverage = sum(e.lo <= truth <= e.hi for e in ests) / len(ests)  # NaN -> False
+    assert coverage >= 0.85, f"{case}: 25-item CI covered the truth in only {coverage:.0%}"
+
+
+@pytest.mark.parametrize("n_items", [1, 2, 5])
+def test_tiny_files_run_end_to_end(n_items):
+    rows = simulate(MockJudge(**MIXES[4], seed=1), n_items=n_items, runs=3, seed=2)
+    result = audit(rows, resamples=200)
+    ests = [
+        *result["agreement"].values(),
+        *result["position"].values(),
+        result["retest"],
+        result["self_consistency"],
+        result["length_bias"],
+    ]
+    for e in ests:
+        assert e.n_items <= n_items
+        assert (math.isnan(e.lo) and math.isnan(e.hi)) or e.lo <= e.hi
+    assert result["check"][0] in {"pass", "fail", "not_triggered", "not_checked"}
+
+
+def test_two_item_length_interval_is_undefined_not_falsely_certain():
+    """Regression: with 2 items, every resample that draws one item twice has no
+    length variation. Dropping those used to leave a zero-width interval."""
+    rows = simulate(MockJudge(length_bias=0.5, seed=1), n_items=2, runs=3, seed=2)
+    est = length_bias(rows, resamples=400)
+    assert not math.isnan(est.value)
+    assert math.isnan(est.lo) and math.isnan(est.hi)

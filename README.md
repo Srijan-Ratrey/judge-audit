@@ -98,6 +98,14 @@ the true bias is near zero and usually excludes 0 even for an unbiased judge.
 Read the first-position preference interval instead: it is unbiased, and
 contains 0.5 when there is no detectable bias.
 
+**Small files.** Intervals run narrow when there are few items. Measured with
+MockJudge (3 runs × 2 orders per item, 200 seeds), coverage of the nominal 95%
+intervals was 90–96% at 25 items, 83–94% at 10, and 68–84% at 5. Below about 25
+items, treat the intervals as optimistic. When more than 5% of bootstrap resamples
+give an undefined statistic (common in tiny files: for example, no length
+variation), the interval prints as `undefined` instead of being built from the
+rest, which would overstate certainty.
+
 **Reading the gap.** Algebraically, gap = p_e(1 − p_o)/(1 − p_e), where p_o is
 observed agreement and p_e is chance agreement. It grows with the judge's error
 rate and with chance agreement. Skewed labels raise chance agreement, so for a
@@ -159,6 +167,8 @@ Tests are seeded and deterministic, make no network calls, and never assert on
 timing. For every metric, a calibration test draws 200 MockJudge datasets and
 checks that the 95% interval contains the true value at least 90% of the time,
 and that its width matches the real spread of the estimate across datasets.
+A second pass at 25 items requires at least 85% coverage, and files of 1, 2 and 5
+items are run end to end.
 
 ## Citation
 

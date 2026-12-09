@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from .data import by_item
 
 NAN = float("nan")
+MIN_DEFINED = 0.95  # share of resamples that must be defined for an interval
 
 
 @dataclass(frozen=True)
@@ -35,6 +36,10 @@ def bootstrap(
 
     `per_item` holds one count vector per item; `finish` turns summed counts into
     the statistic (returning NaN when undefined). None if there is no data.
+
+    If more than 5% of resamples give an undefined statistic (e.g. a resample of
+    a tiny file with no length variation), the interval is NaN: building it from
+    only the defined resamples would make it look far more certain than it is.
     """
     if not per_item:
         return None
@@ -46,7 +51,7 @@ def bootstrap(
         s = finish(_colsum([per_item[i] for i in rng.choices(range(n), k=n)]))
         if not math.isnan(s):
             stats.append(s)
-    if len(stats) < 2:
+    if len(stats) < 2 or len(stats) < MIN_DEFINED * resamples:
         return Estimate(value, NAN, NAN, n)
     q = statistics.quantiles(stats, n=40, method="inclusive")  # 2.5% steps
     return Estimate(value, q[0], q[-1], n)

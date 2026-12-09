@@ -104,6 +104,12 @@ def test_report_skips_metrics_missing_fields(tmp_path, capsys):
     assert "**NOT CHECKED**" in out
 
 
+def test_report_on_one_item_file(tmp_path, capsys):
+    out = report(capsys, dump(tmp_path, simulate(MockJudge(length_bias=0.5), 1, runs=3)))
+    assert "1 items" in out
+    assert "undefined" in out  # e.g. length r: one item has no length variation
+
+
 def test_report_bad_file_exits_2(tmp_path, capsys):
     p = tmp_path / "bad.jsonl"
     p.write_text('{"item_id": "q1"}\n')
