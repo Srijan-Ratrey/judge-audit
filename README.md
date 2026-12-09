@@ -85,7 +85,7 @@ choice made here is marked *(ours)*.
 | First-position preference | P(the response shown first wins), tie verdicts excluded *(ours)* |
 | Position bias | \|first-position preference − 0.5\| |
 | Length bias | Pearson r between `len_a − len_b` and the verdict coded A = +1, B = −1, tie = 0 *(coding ours)* |
-| Combined check | if test-retest alpha > 0.95, position bias must be < 0.10; uses point estimates |
+| Combined check | if test-retest alpha > 0.95, position bias must be < 0.10; decided on point estimates, with a warning when a 95% interval crosses a threshold that could change the outcome *(warning ours)* |
 
 **Confidence intervals** are this repo's addition (the paper reports point
 estimates). Each one is a 95% percentile bootstrap that resamples *items* with

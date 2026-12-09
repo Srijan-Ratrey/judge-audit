@@ -237,18 +237,36 @@ BIAS_LIMIT = 0.10
 
 def reliability_check(retest: Estimate | None, bias: Estimate | None) -> tuple[str, str]:
     """The paper's paradox audit: high test-retest only counts as reliability if
-    position bias is also low. Uses point estimates. Returns (status, message)."""
+    position bias is also low. Returns (status, message).
+
+    The status uses point estimates, as the paper's rule does. If a 95% interval
+    crosses a threshold that could flip the status, the message says so."""
     if retest is None or bias is None or math.isnan(retest.value) or math.isnan(bias.value):
         return "not_checked", "needs repeated runs and both AB and BA orders"
     a, b = retest.value, bias.value
     if a <= RETEST_HIGH:
-        return "not_triggered", f"test-retest alpha {a:.3f} is not above {RETEST_HIGH}"
-    if b < BIAS_LIMIT:
-        return "pass", f"alpha {a:.3f} > {RETEST_HIGH} and position bias {b:.3f} < {BIAS_LIMIT}"
-    return "fail", (
-        f"alpha {a:.3f} > {RETEST_HIGH} but position bias {b:.3f} >= {BIAS_LIMIT}: "
-        "the judge is consistent, not reliable"
-    )
+        status, msg = "not_triggered", f"test-retest alpha {a:.3f} is not above {RETEST_HIGH}"
+    elif b < BIAS_LIMIT:
+        status = "pass"
+        msg = f"alpha {a:.3f} > {RETEST_HIGH} and position bias {b:.3f} < {BIAS_LIMIT}"
+    else:
+        status = "fail"
+        msg = (
+            f"alpha {a:.3f} > {RETEST_HIGH} but position bias {b:.3f} >= {BIAS_LIMIT}: "
+            "the judge is consistent, not reliable"
+        )
+    # Straddle = the interval holds values on both sides of the status threshold
+    # (alpha triggers above 0.95; bias fails at 0.10 or more). NaN bounds compare
+    # False, so an undefined interval adds no caveat. Bias only matters if alpha
+    # could be above 0.95.
+    caveats = []
+    if retest.lo <= RETEST_HIGH < retest.hi:
+        caveats.append(f"alpha 95% CI [{retest.lo:.3f}, {retest.hi:.3f}] crosses {RETEST_HIGH}")
+    if retest.hi > RETEST_HIGH and bias.lo < BIAS_LIMIT <= bias.hi:
+        caveats.append(f"position bias 95% CI [{bias.lo:.3f}, {bias.hi:.3f}] crosses {BIAS_LIMIT}")
+    if caveats:
+        msg += "; uncertain: " + "; ".join(caveats)
+    return status, msg
 
 
 def audit(rows, resamples=2000, seed=0) -> dict:

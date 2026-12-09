@@ -40,6 +40,49 @@ def test_reliability_check_without_data():
     assert reliability_check(est(float("nan")), est(0.0))[0] == "not_checked"
 
 
+def ci(v, lo, hi):
+    return Estimate(v, lo, hi, 10)
+
+
+@pytest.mark.parametrize(
+    "retest, bias, status, crossing",
+    [
+        # alpha straddles 0.95: status from the point estimate, plus a caveat
+        (ci(0.97, 0.94, 0.99), ci(0.02, 0.01, 0.03), "pass", ["alpha 95% CI [0.940, 0.990]"]),
+        (ci(0.94, 0.92, 0.96), ci(0.30, 0.25, 0.35), "not_triggered", ["alpha"]),
+        # bias straddles 0.10 while alpha is clearly high
+        (ci(0.99, 0.98, 1.0), ci(0.12, 0.08, 0.16), "fail", ["position bias"]),
+        (ci(0.99, 0.98, 1.0), ci(0.08, 0.05, 0.11), "pass", ["position bias"]),
+        # both straddle
+        (ci(0.96, 0.93, 0.98), ci(0.11, 0.07, 0.15), "fail", ["alpha", "position bias"]),
+        # bias straddles but alpha can't reach 0.95: bias is irrelevant
+        (ci(0.90, 0.85, 0.93), ci(0.10, 0.05, 0.15), "not_triggered", []),
+        # clear-cut cases
+        (ci(0.99, 0.98, 1.0), ci(0.02, 0.01, 0.04), "pass", []),
+        (ci(0.99, 0.98, 1.0), ci(0.30, 0.25, 0.35), "fail", []),
+        # boundaries follow the status rules: alpha triggers only above 0.95,
+        # bias fails at exactly 0.10
+        (ci(0.99, 0.98, 1.0), ci(0.05, 0.02, 0.10), "pass", ["position bias"]),
+        (ci(0.94, 0.90, 0.95), ci(0.30, 0.25, 0.35), "not_triggered", []),
+        (ci(0.99, 0.95, 1.0), ci(0.02, 0.01, 0.03), "pass", ["alpha"]),
+    ],
+)
+def test_reliability_check_flags_intervals_straddling_a_threshold(retest, bias, status, crossing):
+    got, msg = reliability_check(retest, bias)
+    assert got == status
+    caveat = msg.partition("; uncertain: ")[2]
+    assert ("alpha" in caveat) == any(c.startswith("alpha") for c in crossing)
+    assert ("position bias" in caveat) == ("position bias" in crossing)
+    for c in crossing:
+        assert c in caveat
+
+
+def test_reliability_check_undefined_interval_adds_no_caveat():
+    nan = float("nan")
+    status, msg = reliability_check(ci(0.97, nan, nan), ci(0.12, nan, nan))
+    assert status == "fail" and "uncertain" not in msg
+
+
 def test_report_flags_consistent_but_position_biased_judge(tmp_path, capsys):
     # always picks the first-shown response: perfectly repeatable, maximally biased
     out = report(capsys, dump(tmp_path, simulate(MockJudge(position_bias=1.0), 50, runs=3)))
