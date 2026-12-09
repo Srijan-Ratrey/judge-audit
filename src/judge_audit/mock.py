@@ -14,19 +14,22 @@ class MockJudge:
 
     1. with prob `position_bias`, pick whichever response was shown first;
     2. else, if lengths differ, with prob `length_bias` pick the longer one;
-    3. else, with prob `noise`, pick A or B uniformly at random;
-    4. else, return the human label.
+    3. else, with prob `tie_rate`, say "tie";
+    4. else, with prob `noise`, pick A or B uniformly at random;
+    5. else, return the human label.
     """
 
-    def __init__(self, position_bias=0.0, length_bias=0.0, noise=0.0, seed=0):
+    def __init__(self, position_bias=0.0, length_bias=0.0, noise=0.0, tie_rate=0.0, seed=0):
         for name, p in [
             ("position_bias", position_bias),
             ("length_bias", length_bias),
             ("noise", noise),
+            ("tie_rate", tie_rate),
         ]:
             if not 0.0 <= p <= 1.0:
                 raise ValueError(f"{name} must be in [0, 1]")
         self.position_bias, self.length_bias, self.noise = position_bias, length_bias, noise
+        self.tie_rate = tie_rate
         self.rng = random.Random(seed)
 
     def judge(self, human: str, order: str, len_a: int, len_b: int) -> str:
@@ -35,6 +38,9 @@ class MockJudge:
             return order[0]
         if len_a != len_b and r() < self.length_bias:
             return "A" if len_a > len_b else "B"
+        # only draw when on, so tie-free judges keep their exact random stream
+        if self.tie_rate and r() < self.tie_rate:
+            return "tie"
         if r() < self.noise:
             return self.rng.choice("AB")
         return human

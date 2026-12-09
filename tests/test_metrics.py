@@ -1,5 +1,6 @@
 """Each metric against a known answer: hand-computed cases and MockJudge closed forms."""
 
+import itertools
 import math
 import statistics
 
@@ -252,6 +253,144 @@ def test_length_recovers_mock_bias(bias):
     assert_recovers(length_bias(rows, resamples=R), truth, 0.04)
 
 
+def test_length_codes_judge_ties_as_zero():
+    rows = lengths_from([(20, 10, "A"), (10, 20, "B"), (30, 10, "tie"), (10, 30, "tie")])
+    # d = 10, -10, 20, -20; v = 1, -1, 0, 0: r = 4*20 / sqrt(4*1000 * 4*2) = 1/sqrt(5)
+    assert length_bias(rows, resamples=R).value == pytest.approx(1 / math.sqrt(5))
+
+
+# --- ties and mixed biases: an exact oracle for MockJudge ---
+# With several knobs on, closed forms get unwieldy. Instead, list every kind of
+# judge call (human label x longer response x order, all equally likely in
+# `simulate`), take the exact verdict distribution MockJudge gives each, and
+# derive every metric's population value from those. test_oracle_matches_hand_
+# closed_forms checks the oracle against the hand-derived formulas first.
+
+CATS = ("A", "B", "tie")
+CODE = {"A": 1, "B": -1, "tie": 0}
+UNITS = [(h, longer, o) for h in "AB" for longer in "AB" for o in ("AB", "BA")]
+RT6_3 = math.sqrt(6) / 3  # E|d| / sd(d) for d = difference of two iid uniforms
+
+
+def call_dist(knobs, human, longer, order):
+    """P(verdict) for one MockJudge call, following its rule order exactly."""
+    p, q, t, n = (knobs.get(k, 0.0) for k in ("position_bias", "length_bias", "tie_rate", "noise"))
+    d = dict.fromkeys(CATS, 0.0)
+    d[order[0]] += p
+    rest = 1 - p
+    d[longer] += rest * q
+    rest *= 1 - q
+    d["tie"] += rest * t
+    rest *= 1 - t
+    d["A"] += rest * n / 2
+    d["B"] += rest * n / 2
+    d[human] += rest * (1 - n)
+    return d
+
+
+def truths(knobs):
+    P = {u: call_dist(knobs, *u) for u in UNITS}
+
+    def mean(f):
+        return statistics.fmean(f(u) for u in UNITS)
+
+    marg = {c: mean(lambda u, c=c: P[u][c]) for c in CATS}
+    em = mean(lambda u: P[u][u[0]])
+    p_e = 0.5 * marg["A"] + 0.5 * marg["B"]  # human labels are exactly balanced
+    kappa = (em - p_e) / (1 - p_e)
+    flip = statistics.fmean(
+        1 - sum(P[(h, lg, "AB")][c] * P[(h, lg, "BA")][c] for c in CATS)
+        for h in "AB"
+        for lg in "AB"
+    )
+    pref = mean(lambda u: P[u][u[2][0]]) / mean(lambda u: 1 - P[u]["tie"])
+    d_o = mean(lambda u: 1 - sum(P[u][c] ** 2 for c in CATS))
+    d_e = 1 - sum(x**2 for x in marg.values())
+    mode3 = mean(
+        lambda u: sum(
+            math.prod(P[u][c] for c in trip) * max(trip.count(c) for c in CATS) / 3
+            for trip in itertools.product(CATS, repeat=3)
+        )
+    )
+    ev = {
+        lg: statistics.fmean(sum(P[u][c] * CODE[c] for c in CATS) for u in UNITS if u[1] == lg)
+        for lg in "AB"
+    }
+    var_v = mean(lambda u: 1 - P[u]["tie"]) - mean(lambda u: P[u]["A"] - P[u]["B"]) ** 2
+    return {
+        "exact_match": em,
+        "kappa": kappa,
+        "gap": em - kappa,
+        "flip_rate": flip,
+        "first_preference": pref,
+        "bias": abs(pref - 0.5),
+        "alpha": 1 - d_o / d_e,
+        "self_consistency": mode3,  # for 3 runs
+        "length_r": RT6_3 * (ev["A"] - ev["B"]) / 2 / math.sqrt(var_v),
+    }
+
+
+def measured(rows):
+    a, pos = agreement(rows, resamples=R), position(rows, resamples=R)
+    return {
+        **a,
+        **pos,
+        "alpha": retest_reliability(rows, resamples=R),
+        "self_consistency": self_consistency(rows, resamples=R),
+        "length_r": length_bias(rows, resamples=R),
+    }
+
+
+def test_oracle_matches_hand_closed_forms():
+    approx = pytest.approx
+    t = truths({"noise": 0.4})
+    assert t["kappa"] == approx(0.6) and t["alpha"] == approx(0.36)
+    assert t["self_consistency"] == approx(mode_share_truth_3_runs(0.4))
+    t = truths({"position_bias": 0.3})
+    assert t["flip_rate"] == approx(0.3) and t["first_preference"] == approx(0.65)
+    assert truths({"length_bias": 0.4})["length_r"] == approx(0.4 * RT6_3)
+    # ties only: kappa = (1-t)/(1+t), flips = 2t(1-t), ties drop out of preference
+    tr = 0.3
+    t = truths({"tie_rate": tr})
+    assert t["exact_match"] == approx(1 - tr)
+    assert t["kappa"] == approx((1 - tr) / (1 + tr))
+    assert t["flip_rate"] == approx(2 * tr * (1 - tr))
+    assert t["first_preference"] == approx(0.5)
+    assert t["alpha"] == approx(1 - 2 * tr * (1 - tr) / (1 - (1 - tr) ** 2 / 2 - tr**2))
+    # all three non-tie knobs: each keeps the human signal independently
+    p, q, n = 0.2, 0.3, 0.2
+    t = truths({"position_bias": p, "length_bias": q, "noise": n})
+    assert t["kappa"] == approx((1 - p) * (1 - q) * (1 - n))
+    assert t["first_preference"] == approx(0.5 + p / 2)
+    assert t["length_r"] == approx((1 - p) * q * RT6_3)
+    # ties with position bias: ties are excluded from the preference denominator
+    p, tr = 0.3, 0.2
+    pref = (p + (1 - p) * (1 - tr) / 2) / (p + (1 - p) * (1 - tr))
+    assert truths({"position_bias": p, "tie_rate": tr})["first_preference"] == approx(pref)
+    # ties with length bias: ties shrink var(v), raising r
+    q, tr = 0.4, 0.3
+    r = q * RT6_3 / math.sqrt(1 - tr * (1 - q))
+    assert truths({"length_bias": q, "tie_rate": tr})["length_r"] == approx(r)
+
+
+MIXES = [
+    {"tie_rate": 0.3},
+    {"tie_rate": 0.2, "position_bias": 0.3},
+    {"tie_rate": 0.3, "length_bias": 0.4, "noise": 0.2},
+    {"position_bias": 0.2, "length_bias": 0.3, "noise": 0.2},
+    {"position_bias": 0.15, "length_bias": 0.25, "tie_rate": 0.15, "noise": 0.2},
+]
+
+
+@pytest.mark.parametrize("knobs", MIXES, ids=lambda k: "+".join(k))
+def test_every_metric_recovers_ties_and_mixed_biases(knobs):
+    got = measured(simulate(MockJudge(**knobs, seed=9), n_items=400, runs=3, seed=19))
+    for name, truth in truths(knobs).items():
+        est = got[name]
+        assert est.value == pytest.approx(truth, abs=0.05), f"{name}: {est.value} vs {truth}"
+        assert est.lo <= est.value <= est.hi
+
+
 # --- bootstrap interval calibration, every metric ---
 # Each case: MockJudge settings, a function picking one Estimate, and the true value.
 # For each of 200 seeds we draw a fresh dataset and bootstrap it. A calibrated 95%
@@ -262,7 +401,6 @@ def test_length_recovers_mock_bias(bias):
 # alone: too noisy to test anything.)
 
 SEEDS = range(200)
-RT6_3 = math.sqrt(6) / 3  # E|d| / sd(d) for d = difference of two iid uniforms
 
 COVERAGE_CASES = {
     "exact_match": ({"noise": 0.4}, lambda r, s: agreement(r, 200, s)["exact_match"], 0.8),
@@ -282,6 +420,21 @@ COVERAGE_CASES = {
         mode_share_truth_3_runs(0.4),
     ),
     "length_r": ({"length_bias": 0.4}, lambda r, s: length_bias(r, 200, s), 0.4 * RT6_3),
+    "kappa_with_ties": (
+        MIXES[2],
+        lambda r, s: agreement(r, 200, s)["kappa"],
+        truths(MIXES[2])["kappa"],
+    ),
+    "alpha_all_knobs": (
+        MIXES[4],
+        lambda r, s: retest_reliability(r, 200, s),
+        truths(MIXES[4])["alpha"],
+    ),
+    "flip_rate_all_knobs": (
+        MIXES[4],
+        lambda r, s: position(r, 200, s)["flip_rate"],
+        truths(MIXES[4])["flip_rate"],
+    ),
 }
 
 

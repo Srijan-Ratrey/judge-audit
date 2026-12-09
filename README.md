@@ -122,11 +122,12 @@ result["agreement"]["kappa"]  # Estimate(value, lo, hi, n_items)
 
 ## MockJudge
 
-`judge_audit.mock.MockJudge(position_bias, length_bias, noise, seed)` is a fake
-judge with known flaws. For each call, the first rule that fires decides:
-with probability `position_bias` it picks the first-shown response; otherwise,
-with probability `length_bias`, the longer one; otherwise, with probability
-`noise`, a coin flip; otherwise, the human label.
+`judge_audit.mock.MockJudge(position_bias, length_bias, noise, tie_rate, seed)`
+is a fake judge with known flaws. For each call, the first rule that fires
+decides: with probability `position_bias` it picks the first-shown response;
+otherwise, with probability `length_bias`, the longer one; otherwise, with
+probability `tie_rate`, "tie"; otherwise, with probability `noise`, a coin flip;
+otherwise, the human label.
 `simulate(judge, n_items, runs, share_a=0.5)` produces a dataset in both orders
 where exactly `share_a` of human labels are A.
 
@@ -139,6 +140,12 @@ each metric against them:
 | `noise` with `share_a` = π | kappa = (q − p_e)/(1 − p_e), p_e = πv + (1 − π)(1 − v), v = πq + (1 − π)(1 − q) |
 | `position_bias` | flip rate = p; first-position preference = 0.5 + p/2 |
 | `length_bias` | r = p · E\|Δlen\| / sd(Δlen) |
+| `tie_rate` | exact match = 1 − p; kappa = (1 − p)/(1 + p); flip rate = 2p(1 − p); first-position preference = 0.5 |
+
+With several knobs on at once, the tests use an exact oracle instead. It lists
+every kind of call (human label × longer response × order), takes MockJudge's
+verdict distribution for each, and derives every metric's true value. The oracle
+is itself checked against the single-knob formulas above.
 
 ## Development
 
